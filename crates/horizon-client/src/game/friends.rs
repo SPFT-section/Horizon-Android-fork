@@ -177,6 +177,27 @@ impl Game<'_> {
         }
     }
 
+    /// Hand the invite code to another app through the system share sheet,
+    /// with a line that says what it is. When the sheet can't open, the code
+    /// goes to the clipboard so it can still be pasted.
+    pub(super) fn friends_send(&mut self) {
+        let Some(code) = self.friends.as_ref().and_then(|s| s.code.clone()) else {
+            return;
+        };
+        #[cfg_attr(not(target_os = "android"), allow(unused_variables))]
+        let text = format!(
+            "Join my Horizon world! In Horizon, tap Friends, then paste this invite code:\n{code}"
+        );
+        #[cfg(target_os = "android")]
+        if crate::platform::share_text("Invite a friend", &text) {
+            return;
+        }
+        self.friends_copy();
+        self.system_message(Text::literal(
+            "Couldn't open the share sheet: the code was copied instead.",
+        ));
+    }
+
     /// Play with Friends. The world is paused under it in singleplayer, so
     /// new codes and sessions are read while it is drawn.
     pub(super) fn draw_friends_screen(&mut self, batch: &mut HudBatch) {
@@ -202,10 +223,19 @@ impl Game<'_> {
                 }
             }
             Action::Copy => self.friends_copy(),
+            Action::Send => self.friends_send(),
             Action::Stop => self.friends_stop(),
-            // The system browser, as the folder buttons open their folders.
+            // The system browser. On Android `open_folder` only knows the
+            // app's own folders, so the page opens through an intent.
             Action::Help => {
                 if let Some(url) = &view.help {
+                    #[cfg(target_os = "android")]
+                    if !crate::platform::open_url(url) {
+                        self.system_message(Text::literal(format!(
+                            "Open this page in a browser: {url}"
+                        )));
+                    }
+                    #[cfg(not(target_os = "android"))]
                     super::packs::open_folder(std::path::Path::new(url));
                 }
             }
@@ -261,6 +291,7 @@ impl Game<'_> {
             copied: s
                 .copied
                 .is_some_and(|t| t.elapsed() < Duration::from_secs(2)),
+            can_send: cfg!(target_os = "android"),
         }
     }
 

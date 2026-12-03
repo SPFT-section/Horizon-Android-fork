@@ -371,6 +371,50 @@ pub fn open_url(url: &str) -> bool {
     })
     .is_some()
 }
+/// Offer `text` to any app that takes plain text (the system share sheet:
+/// WhatsApp, LINE, Discord, Messages...). Returns whether the sheet opened.
+pub fn share_text(title: &str, text: &str) -> bool {
+    with_context(|env, activity| {
+        let action = JObject::from(env.new_string("android.intent.action.SEND")?);
+        let intent = env.new_object(
+            "android/content/Intent",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&action)],
+        )?;
+        let mime = JObject::from(env.new_string("text/plain")?);
+        env.call_method(
+            &intent,
+            "setType",
+            "(Ljava/lang/String;)Landroid/content/Intent;",
+            &[JValue::Object(&mime)],
+        )?;
+        let key = JObject::from(env.new_string("android.intent.extra.TEXT")?);
+        let value = JObject::from(env.new_string(text)?);
+        env.call_method(
+            &intent,
+            "putExtra",
+            "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            &[JValue::Object(&key), JValue::Object(&value)],
+        )?;
+        let heading = JObject::from(env.new_string(title)?);
+        let chooser = env
+            .call_static_method(
+                "android/content/Intent",
+                "createChooser",
+                "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;",
+                &[JValue::Object(&intent), JValue::Object(&heading)],
+            )?
+            .l()?;
+        env.call_method(
+            activity,
+            "startActivity",
+            "(Landroid/content/Intent;)V",
+            &[JValue::Object(&chooser)],
+        )?;
+        Ok(())
+    })
+    .is_some()
+}
 /// Public Android power/thermal status; no device identifiers or sysfs access.
 pub fn performance_power() -> serde_json::Value {
     with_context(|env, activity| {

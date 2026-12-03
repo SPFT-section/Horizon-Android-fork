@@ -30,6 +30,9 @@ pub struct FriendsView {
     pub notice: Option<String>,
     /// The code was just copied.
     pub copied: bool,
+    /// The system can hand the code to another app (Android's share sheet),
+    /// so a Send Code button is offered.
+    pub can_send: bool,
 }
 
 /// A button's action.
@@ -37,6 +40,8 @@ pub struct FriendsView {
 pub enum Action {
     Share,
     Copy,
+    /// Hand the code, with a short invitation, to another app.
+    Send,
     Stop,
     /// Open the troubleshooting page.
     Help,
@@ -105,6 +110,19 @@ fn layout(
             active: true,
         });
         y += 30.0;
+        if view.can_send {
+            // One tap to WhatsApp, LINE, Discord...: no copying, switching
+            // apps and pasting by hand on a phone.
+            buttons.push(Button {
+                x: cx - 100.0,
+                y,
+                w: 200.0,
+                label: "Send Code...",
+                action: Action::Send,
+                active: view.code.is_some(),
+            });
+            y += 26.0;
+        }
         if view.code.is_some() {
             // Who can join: grey when friends anywhere can, white (it asks
             // for something) when only the LAN and VPNs can.
@@ -290,6 +308,55 @@ mod tests {
                 Some(action)
             );
         }
+    }
+
+    #[test]
+    fn send_code_is_offered_only_where_the_system_can_send_and_stays_on_screen() {
+        let atlas = atlas();
+        let size = (427.0, 240.0);
+        let code = Some("0B33K-Q405Q-1Z5CV-X6NHY-R12N0-VK8T1-60N00-RA134-952PE-1HA08-910P0-K5M01-ST1NB-JDTB6-K4W1P-0".to_owned());
+        let sharing = FriendsView {
+            shown: true,
+            sharing: true,
+            code,
+            status: "Friends on your network or VPN can join. For friends on the internet: turn on UPnP on your router, or forward TCP port 25580 to 10.0.0.2, or use a relay, or a VPN such as Tailscale or ZeroTier (the code already holds your VPN address).".into(),
+            help: Some("https://example.invalid/help".into()),
+            ..FriendsView::default()
+        };
+        let (_, without) = layout(&atlas, size, &sharing);
+        assert!(without.iter().all(|b| b.action != Action::Send));
+        let phone = FriendsView {
+            can_send: true,
+            ..sharing
+        };
+        let (lines, buttons) = layout(&atlas, size, &phone);
+        let send = buttons.iter().find(|b| b.action == Action::Send).unwrap();
+        assert_eq!(
+            click(&atlas, size, (send.x + 1.0, send.y + 1.0), &phone),
+            Some(Action::Send)
+        );
+        // Below Copy and Stop, never over them or the text, and above Done.
+        let row = buttons.iter().find(|b| b.action == Action::Copy).unwrap();
+        assert!(send.y >= row.y + 20.0);
+        assert!(send.y + 20.0 <= size.1 - 27.0);
+        assert!(
+            lines
+                .iter()
+                .all(|(_, _, y)| *y >= send.y + 20.0 || *y + 9.0 <= send.y)
+        );
+        // Nothing to send before the code exists.
+        let waiting = FriendsView {
+            code: None,
+            ..phone
+        };
+        let (_, buttons) = layout(&atlas, size, &waiting);
+        assert!(
+            !buttons
+                .iter()
+                .find(|b| b.action == Action::Send)
+                .unwrap()
+                .active
+        );
     }
 
     #[test]

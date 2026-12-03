@@ -630,7 +630,10 @@ impl Default for Settings {
             dynamic_joystick: true,
             dynamic_area_x: 0.25,
             dynamic_area_y: 1.0,
-            auto_jump: false,
+            // On by default for new installs, as in vanilla and Bedrock: with a thumb
+            // on a small jump button, stepping up a block should not need a tap.
+            // Saved layouts that predate the setting keep it off (`serde(default)`).
+            auto_jump: true,
             vibrate: true,
             button_visibility: [0; 14],
             horizontal_margin: 0.0,

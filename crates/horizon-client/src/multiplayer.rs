@@ -19,6 +19,10 @@ const SERVER_ADDRESS: crate::clipboard::FieldId = ("server.address", 0);
 const SERVER_DIRECT: crate::clipboard::FieldId = ("server.direct", 0);
 const FRIEND_CODE: crate::clipboard::FieldId = ("friend.code", 0);
 const FRIEND_RELAY: crate::clipboard::FieldId = ("friend.relay", 0);
+/// Join a Friend's Paste Code button: between the relay field (which ends at
+/// y = 125) and Join (at least y = 129 + 20 on every screen height).
+const PASTE_BUTTON_Y: f32 = 129.0;
+const PASTE_BUTTON_ID: u8 = 61;
 
 /// The result of pinging one address.
 #[derive(Clone, Debug)]
@@ -764,6 +768,17 @@ impl Screen {
                 ),
             ],
             Self::Friend { code, .. } => vec![
+                // Paste the invite code a friend sent: one tap instead of
+                // a touch long-press on the field. It also picks the code
+                // out of a whole message ("Join my world! Code: ...").
+                b(
+                    half(w) - 100.0,
+                    PASTE_BUTTON_Y,
+                    200.0,
+                    &crate::lang::get_or("horizon.multiplayer.paste_code", "Paste Code"),
+                    true,
+                    PASTE_BUTTON_ID,
+                ),
                 b(
                     half(w) - 100.0,
                     quarter(h) + 96.0 + 18.0,
@@ -1594,6 +1609,13 @@ impl Screen {
                     lan: false,
                 };
             }
+            (Self::Friend { code, .. }, Some(PASTE_BUTTON_ID)) => {
+                use crate::clipboard::Clipboard;
+                let pasted = crate::clipboard::SystemClipboard::default().get();
+                if let Some(found) = invite_in(&pasted) {
+                    *code = found;
+                }
+            }
             (Self::Friend { code, relay, .. }, Some(56)) => {
                 if horizon_friends::invite::parse(code).is_some() {
                     crate::net::save_friends_relay(relay.trim());
@@ -1795,6 +1817,34 @@ impl Screen {
     }
 }
 
+/// The invite code inside pasted text. A friend usually sends a whole
+/// message, so a code is looked for among its words: a full invite anywhere,
+/// or a short relay code written with its dash (`K7QM-3XPD`), which can't be
+/// mistaken for a word. The whole text is tried first, as typed codes are.
+pub fn invite_in(text: &str) -> Option<String> {
+    let compact = |t: &str| t.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    if horizon_friends::invite::parse(text.trim()).is_some() {
+        return Some(compact(text.trim()));
+    }
+    let mut short = None;
+    let mut long: Option<String> = None;
+    for word in text.split_whitespace() {
+        let word = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        match horizon_friends::invite::parse(word) {
+            Some(horizon_friends::invite::Parsed::Long(_)) => {
+                if long.as_ref().is_none_or(|l| word.len() > l.len()) {
+                    long = Some(word.to_owned());
+                }
+            }
+            Some(horizon_friends::invite::Parsed::Short(_)) if word.contains('-') => {
+                short.get_or_insert_with(|| word.to_owned());
+            }
+            _ => {}
+        }
+    }
+    long.or(short)
+}
+
 /// Direct Connection's address; a full invite code pasted there joins the
 /// friend (a short relay code could be a host name, so it needs Join a Friend).
 fn direct_address(address: &str) -> String {
@@ -1870,6 +1920,38 @@ mod tests {
             direct.confirm(),
             Outcome::Connect { lan: false, .. }
         ));
+    }
+
+    #[test]
+    fn paste_finds_the_invite_inside_a_friends_message() {
+        let invite = horizon_friends::invite::Invite {
+            secret: *b"0123456789",
+            port: 25580,
+            endpoints: vec!["192.168.1.20:25580".parse().unwrap()],
+            relay: None,
+        }
+        .encode();
+        // As typed, or with stray spaces and a line break around it.
+        assert_eq!(invite_in(&invite).as_deref(), Some(invite.as_str()));
+        assert_eq!(
+            invite_in(&format!("  {invite}\n")).as_deref(),
+            Some(invite.as_str())
+        );
+        // Inside a sentence, with the punctuation a chat app adds.
+        let message = format!("Join my Horizon world! Invite code: {invite}.\nSee you there");
+        assert_eq!(invite_in(&message).as_deref(), Some(invite.as_str()));
+        // A short relay code needs its dash to be told apart from a word.
+        assert_eq!(
+            invite_in("Join with K7QM-3XPD please").as_deref(),
+            Some("K7QM-3XPD")
+        );
+        assert_eq!(invite_in("PASSWORD is not a code"), None);
+        assert_eq!(invite_in(""), None);
+        // A typo in the invite is not accepted.
+        let mut typo = invite.clone();
+        let last = typo.pop().unwrap();
+        typo.push(if last == '2' { '3' } else { '2' });
+        assert_eq!(invite_in(&typo), None);
     }
 
     #[test]
@@ -1965,7 +2047,10 @@ mod tests {
             relay: String::new(),
             focus: 0,
         };
-        assert_eq!(at(&friend, 427.0, 253.0), [(113.0, 177.0), (113.0, 201.0)]);
+        assert_eq!(
+            at(&friend, 427.0, 253.0),
+            [(113.0, PASTE_BUTTON_Y), (113.0, 177.0), (113.0, 201.0)]
+        );
         let lost = Screen::Disconnected {
             reason: String::new(),
             retry: None,

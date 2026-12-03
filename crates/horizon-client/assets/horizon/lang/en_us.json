@@ -70,6 +70,7 @@
   "horizon.multiplayer.cancel_reconnecting": "Cancel Reconnecting",
   "horizon.multiplayer.join_friend": "Join a Friend",
   "horizon.multiplayer.invite_code": "Invite Code",
+  "horizon.multiplayer.paste_code": "Paste Code",
   "horizon.multiplayer.relay": "Relay (optional)",
   "Preset": "Preset",
   "LOD Distance": "LOD Distance",
